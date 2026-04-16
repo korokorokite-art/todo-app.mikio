@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1976d2">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ToDo Pro</title>
+
+<style>
+body{
+  font-family: Meiryo, sans-serif;
+  background: linear-gradient(135deg,#dfe9f3,#ffffff);
+  margin:0;
+  padding:10px;
+}
+
+.container{
+  max-width:500px;
+  margin:auto;
+  background:white;
+  padding:15px;
+  border-radius:12px;
+  box-shadow:0 8px 20px rgba(0,0,0,0.1);
+}
+
+h2{text-align:center;}
+
+.input-area{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+input, button{
+  padding:10px;
+  border-radius:8px;
+  border:1px solid #ccc;
+  font-size:16px;
+}
+
+button{cursor:pointer;}
+
+.add{background:#1976d2;color:white;border:none;}
+.delete{background:#e53935;color:white;border:none;}
+.sub{background:#555;color:white;border:none;}
+
+ul{
+  list-style:none;
+  padding:0;
+  margin-top:15px;
+}
+
+li{
+  background:#f9fbff;
+  padding:10px;
+  margin-bottom:10px;
+  border-radius:10px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  box-shadow:0 2px 5px rgba(0,0,0,0.05);
+}
+
+.left{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex:1;
+}
+
+.done{
+  text-decoration:line-through;
+  color:gray;
+}
+
+.expired{
+  background:#ffe5e5;
+}
+
+.time{
+  font-size:12px;
+}
+
+.dragging{opacity:0.5;}
+
+.undo-bar{
+  position:fixed;
+  bottom:10px;
+  left:50%;
+  transform:translateX(-50%);
+  background:#333;
+  color:white;
+  padding:10px 15px;
+  border-radius:8px;
+  display:none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+<h2>📋 ToDo Pro</h2>
+
+<div class="input-area">
+  <input id="taskInput" placeholder="タスクを入力">
+  <input type="datetime-local" id="timeInput">
+
+  <button class="add" onclick="addTask()">追加</button>
+  <button class="delete" onclick="clearCompleted()">完了済み削除</button>
+  <button class="delete" onclick="clearAll()">すべて削除</button>
+</div>
+
+<ul id="taskList"></ul>
+</div>
+
+<div id="undoBar" class="undo-bar">
+  削除しました <button onclick="undo()" style="margin-left:10px;">元に戻す</button>
+</div>
+
+<script>
+let tasks = JSON.parse(localStorage.getItem("tasks") || "[]");
+let lastDeleted = null;
+
+function save(){
+  localStorage.setItem("tasks", JSON.stringify(tasks));
+}
+
+// 描画
+function render(){
+  const list = document.getElementById("taskList");
+  list.innerHTML = "";
+
+  tasks.forEach((task, index)=>{
+    const li = document.createElement("li");
+    li.draggable = true;
+
+    if(task.time && new Date(task.time) < new Date() && !task.done){
+      li.classList.add("expired");
+    }
+
+    const left = document.createElement("div");
+    left.className = "left";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = task.done;
+
+    const span = document.createElement("span");
+    span.textContent = task.text;
+    if(task.done) span.classList.add("done");
+
+    checkbox.onchange = ()=>{
+      task.done = checkbox.checked;
+      save();
+      render();
+    };
+
+    left.appendChild(checkbox);
+    left.appendChild(span);
+
+    const right = document.createElement("div");
+
+    const time = document.createElement("div");
+    time.className = "time";
+    if(task.time) time.textContent = "⏰ " + task.time;
+
+    const del = document.createElement("button");
+    del.textContent = "削除";
+    del.className = "delete";
+    del.onclick = ()=>{
+      if(confirm("このタスクを削除しますか？")){
+        lastDeleted = [tasks[index]];
+        tasks.splice(index,1);
+        save();
+        render();
+        showUndo();
+      }
+    };
+
+    right.appendChild(time);
+    right.appendChild(del);
+
+    li.appendChild(left);
+    li.appendChild(right);
+
+    addDragEvents(li, index);
+    list.appendChild(li);
+  });
+}
+
+// 追加
+function addTask(){
+  const text = document.getElementById("taskInput").value;
+  const time = document.getElementById("timeInput").value;
+  if(!text) return;
+
+  tasks.push({text, time, done:false});
+  save();
+  render();
+
+  taskInput.value="";
+  timeInput.value="";
+}
+
+// 完了削除
+function clearCompleted(){
+  const doneTasks = tasks.filter(t=>t.done);
+  if(doneTasks.length === 0){
+    alert("完了済みタスクはありません");
+    return;
+  }
+
+  if(confirm("完了済みタスクを削除しますか？")){
+    lastDeleted = doneTasks;
+    tasks = tasks.filter(t=>!t.done);
+    save();
+    render();
+    showUndo();
+  }
+}
+
+// 全削除
+function clearAll(){
+  if(tasks.length === 0){
+    alert("削除するタスクがありません");
+    return;
+  }
+
+  if(confirm("すべて削除しますか？")){
+    lastDeleted = [...tasks];
+    tasks = [];
+    save();
+    render();
+    showUndo();
+  }
+}
+
+// Undo
+function showUndo(){
+  const bar = document.getElementById("undoBar");
+  bar.style.display = "block";
+
+  setTimeout(()=>{
+    bar.style.display = "none";
+  }, 5000);
+}
+
+function undo(){
+  if(!lastDeleted) return;
+
+  tasks = tasks.concat(lastDeleted);
+  save();
+  render();
+  lastDeleted = null;
+
+  document.getElementById("undoBar").style.display="none";
+}
+
+// ドラッグ
+let dragIndex;
+
+function addDragEvents(item, index){
+  item.addEventListener("dragstart", ()=>{
+    dragIndex = index;
+    item.classList.add("dragging");
+  });
+
+  item.addEventListener("dragend", ()=>{
+    item.classList.remove("dragging");
+  });
+}
+
+document.getElementById("taskList").addEventListener("dragover", e=>{
+  e.preventDefault();
+  const after = getAfter(e.clientY);
+  const dragging = document.querySelector(".dragging");
+
+  if(after == null){
+    taskList.appendChild(dragging);
+  } else {
+    taskList.insertBefore(dragging, after);
+  }
+});
+
+document.getElementById("taskList").addEventListener("drop", ()=>{
+  const items = [...document.querySelectorAll("#taskList li")];
+  const newTasks = [];
+
+  items.forEach(li=>{
+    const text = li.innerText.replace("削除","").trim();
+    const found = tasks.find(t=>text.includes(t.text));
+    if(found) newTasks.push(found);
+  });
+
+  tasks = newTasks;
+  save();
+  render();
+});
+
+function getAfter(y){
+  const els = [...document.querySelectorAll("#taskList li:not(.dragging)")];
+  return els.reduce((closest, child)=>{
+    const box = child.getBoundingClientRect();
+    const offset = y - box.top - box.height/2;
+    if(offset < 0 && offset > closest.offset){
+      return {offset, element:child};
+    } else {
+      return closest;
+    }
+  }, {offset:Number.NEGATIVE_INFINITY}).element;
+}
+
+// 初期表示
+render();
+
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("service-worker.js");
+}
+
+</script>
+
+</body>
+</html>
